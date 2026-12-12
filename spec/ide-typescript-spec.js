@@ -175,10 +175,21 @@ describe("ide-typescript native server", () => {
     const editor = await lumine.workspace.open(filePath);
     editor.setTabLength(3);
     editor.setSoftTabs(false);
-    expect(adapter.getWorkspaceConfiguration("editor", pathToFileURL(filePath).href)).toEqual({
-      tabSize: 3,
-      insertSpaces: false,
-    });
+    const uri = pathToFileURL(filePath).href;
+    const resource =
+      process.platform === "win32"
+        ? uri.toLowerCase().replace(/^file:\/\/\/([a-z]):/, "file:///$1%3A")
+        : uri;
+    const allEditors = spyOn(lumine.workspace, "getTextEditors").and.callThrough();
+    const lookup = spyOn(lumine.workspace, "getTextEditorsForPath").and.callThrough();
+    for (let index = 0; index < 12; index++) {
+      expect(adapter.getWorkspaceConfiguration("editor", resource)).toEqual({
+        tabSize: 3,
+        insertSpaces: false,
+      });
+    }
+    expect(lookup).toHaveBeenCalledTimes(12);
+    expect(allEditors).not.toHaveBeenCalled();
   });
 
   it("uses editor defaults for malformed resources and closed files", () => {
@@ -192,7 +203,7 @@ describe("ide-typescript native server", () => {
     );
   });
 
-  it("matches native server-canonicalized Windows URIs to the open editor", () => {
+  it("honors explicitly requested foreign platform rules for server-canonicalized URIs", () => {
     expect(main.uriToPath("file:///c%3A/Project/example.ts")).toBe("c:\\Project\\example.ts");
     expect(main.pathKey("C:\\Project\\example.ts", "win32")).toBe(
       main.pathKey("c:/Project/example.ts", "win32"),
@@ -200,17 +211,26 @@ describe("ide-typescript native server", () => {
     expect(main.pathKey("/Project/Example.ts", "linux")).not.toBe(
       main.pathKey("/Project/example.ts", "linux"),
     );
+    const platform = process.platform === "win32" ? "linux" : "win32";
+    const filePath = platform === "win32" ? "C:\\Project\\example.ts" : "/Project/example.ts";
+    const uri =
+      platform === "win32" ? "file:///c%3A/Project/example.ts" : "file:///Project/example.ts";
+    lumine.config.set("editor.tabLength", 5);
+    const nativeLookup = spyOn(lumine.workspace, "getTextEditorsForPath");
     spyOn(lumine.workspace, "getTextEditors").and.returnValue([
       {
-        getPath: () => "C:\\Project\\example.ts",
+        getPath: () => filePath,
         getTabLength: () => 7,
         getSoftTabs: () => false,
       },
     ]);
-    expect(main.formattingOptions("file:///c%3A/Project/example.ts", "win32")).toEqual({
+    expect(main.formattingOptions(uri, platform)).toEqual({
       tabSize: 7,
       insertSpaces: false,
     });
+    if (platform === "linux")
+      expect(main.formattingOptions(uri.toLowerCase(), platform).tabSize).toBe(5);
+    expect(nativeLookup).not.toHaveBeenCalled();
   });
 
   describe("native platform package validation", () => {
