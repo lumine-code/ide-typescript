@@ -53,12 +53,13 @@ describe("ide-typescript native server", () => {
 
   it("resolves the platform binary from the selected managed compiler generation", async () => {
     const manifest = require.resolve("typescript/package.json");
+    const { version } = require(manifest);
     const launch = await server.resolveServer(
-      serverContext({ managedServer: { modulePath: manifest, version: "7.0.2" } }),
+      serverContext({ managedServer: { modulePath: manifest, version } }),
       "",
     );
     expect(launch.command).toBe(server.nativeExecutable(manifest));
-    expect(launch.version).toBe("7.0.2");
+    expect(launch.version).toBe(version);
   });
 
   it("reports a corrupt managed install before considering the bundled compiler", async () => {
@@ -157,7 +158,7 @@ describe("ide-typescript native server", () => {
 
   it("removes controls for the retired Node tsserver implementation", () => {
     const { configSchema, dependencies } = require("../package.json");
-    expect(dependencies).toEqual({ typescript: "7.0.2" });
+    expect(dependencies).toEqual({ typescript: "7.1.2" });
     for (const name of [
       "tsserver",
       "completeFunctionCalls",

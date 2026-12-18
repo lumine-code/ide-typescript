@@ -190,7 +190,7 @@ describe("ide-typescript bundled server", () => {
     expect(client.shutdownError).toBeUndefined();
     expect(client.forcedStop).toBeUndefined();
     expect(first.signalCode).toBeNull();
-    // TypeScript 7.0.2 reports its own cancellation as exit 1 after a valid
+    // Native TypeScript 7 reports its own cancellation as exit 1 after a valid
     // shutdown: https://github.com/microsoft/TypeScript/issues/64742.
     // Accept only that exact upstream result, never a timeout or forced kill.
     expect(
