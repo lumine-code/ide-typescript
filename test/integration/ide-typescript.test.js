@@ -301,19 +301,16 @@ describe("ide-typescript native server", () => {
         api,
         signal,
       });
-      assert.deepEqual(
-        api.npmInstallPackage.mock.calls.map((call) => call.arguments),
+      assert.deepEqual(globalThis.callArgs(api.npmInstallPackage), [
         [
-          [
-            "typescript",
-            "7.0.2",
-            specDirectory,
-            {
-              signal,
-            },
-          ],
+          "typescript",
+          "7.0.2",
+          specDirectory,
+          {
+            signal,
+          },
         ],
-      );
+      ]);
       assert.deepEqual(result, {
         module: "node_modules/typescript/package.json",
         version: "7.0.2",
@@ -322,19 +319,16 @@ describe("ide-typescript native server", () => {
     it("discovers the latest native compiler for managed upgrades", async () => {
       assert.equal(await server.latestServerVersion(api), "7.0.2");
       await server.installServer({ storagePath: specDirectory, api, signal });
-      assert.deepEqual(
-        api.npmInstallPackage.mock.calls.map((call) => call.arguments),
+      assert.deepEqual(globalThis.callArgs(api.npmInstallPackage), [
         [
-          [
-            "typescript",
-            "7.0.2",
-            specDirectory,
-            {
-              signal,
-            },
-          ],
+          "typescript",
+          "7.0.2",
+          specDirectory,
+          {
+            signal,
+          },
         ],
-      );
+      ]);
     });
     it("rejects a requested classic compiler before installation", async () => {
       await assert.rejects(
