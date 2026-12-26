@@ -1,8 +1,11 @@
+const { describe, beforeEach, afterEach, it, mock } = require("node:test");
+const assert = require("node:assert/strict");
+const specDirectory = require("node:path").resolve(__dirname, "../../spec");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { pathToFileURL } = require("url");
-const { serverContext } = require("./helpers/server-context");
+const { serverContext } = require("../../spec/helpers/server-context");
 
 let main, server;
 const registerAdapter = () => {
@@ -20,7 +23,7 @@ describe("ide-typescript native server", () => {
   let adapter, disposable;
   beforeEach(async () => {
     main = (await lumine.packages.activatePackage("ide-typescript")).mainModule;
-    server = require("../lib/server");
+    server = require("../../lib/server");
     ({ adapter, disposable } = registerAdapter());
   });
   afterEach(async () => {
@@ -29,26 +32,29 @@ describe("ide-typescript native server", () => {
   });
 
   it("launches the native compiler directly with the LSP stdio transport", async () => {
-    const launch = await server.resolveServer(serverContext({ rootPath: __dirname }), "");
-    expect(launch.command).toBe(
+    const launch = await server.resolveServer(serverContext({ rootPath: specDirectory }), "");
+    assert.equal(
+      launch.command,
       server.nativeExecutable(require.resolve("typescript/package.json")),
     );
-    expect(launch.command).not.toBe(process.execPath);
-    expect(launch.args).toEqual(["--lsp", "--stdio"]);
-    expect(launch.cwd).toBe(__dirname);
-    expect(launch.transport).toBe("stdio");
-    expect(launch.env?.ELECTRON_RUN_AS_NODE).toBeUndefined();
+    assert.notEqual(launch.command, process.execPath);
+    assert.deepEqual(launch.args, ["--lsp", "--stdio"]);
+    assert.equal(launch.cwd, specDirectory);
+    assert.equal(launch.transport, "stdio");
+    assert.equal(launch.env?.ELECTRON_RUN_AS_NODE, undefined);
   });
 
   it("selects an explicit native executable before reading a managed installation", async () => {
-    const getManagedServer = jasmine.createSpy("managed").and.throwError("Corrupt installation");
+    const getManagedServer = mock.fn(() => {
+      throw new Error("Corrupt installation");
+    });
     const launch = await server.resolveServer(
       serverContext({ getManagedServer }),
       process.execPath,
     );
-    expect(launch.command).toBe(process.execPath);
-    expect(launch.args).toEqual(["--lsp", "--stdio"]);
-    expect(getManagedServer).not.toHaveBeenCalled();
+    assert.equal(launch.command, process.execPath);
+    assert.deepEqual(launch.args, ["--lsp", "--stdio"]);
+    assert.equal(getManagedServer.mock.callCount(), 0);
   });
 
   it("resolves the platform binary from the selected managed compiler generation", async () => {
@@ -58,12 +64,12 @@ describe("ide-typescript native server", () => {
       serverContext({ managedServer: { modulePath: manifest, version } }),
       "",
     );
-    expect(launch.command).toBe(server.nativeExecutable(manifest));
-    expect(launch.version).toBe(version);
+    assert.equal(launch.command, server.nativeExecutable(manifest));
+    assert.equal(launch.version, version);
   });
 
   it("reports a corrupt managed install before considering the bundled compiler", async () => {
-    await expectAsync(
+    await assert.rejects(
       server.resolveServer(
         serverContext({
           getManagedServer: () => {
@@ -72,52 +78,53 @@ describe("ide-typescript native server", () => {
         }),
         "",
       ),
-    ).toBeRejectedWithError("Corrupt installation");
+      { message: "Corrupt installation" },
+    );
   });
 
   it("preserves an unavailable selection as null", async () => {
-    const resolver = { select: jasmine.createSpy("select").and.resolveTo(null) };
-    expect(await server.resolveServer({ rootPath: __dirname, resolver }, "")).toBeNull();
+    const resolver = { select: mock.fn(async () => null) };
+    assert.equal(await server.resolveServer({ rootPath: specDirectory, resolver }, ""), null);
   });
 
   it("registers native installation, project sessions and the standard workspace-symbol path", () => {
-    expect(adapter.id).toBe("ide-typescript");
-    expect(adapter.grammarScopes).toEqual([
+    assert.equal(adapter.id, "ide-typescript");
+    assert.deepEqual(adapter.grammarScopes, [
       "source.js",
       "source.js.jsx",
       "source.ts",
       "source.tsx",
     ]);
-    expect(adapter.caseSensitiveFileNames).toBe(process.platform !== "win32");
-    expect(adapter.sessionScope).toBe("project-root");
-    expect(adapter.settingsKeyPaths).toEqual(["ide-typescript"]);
-    expect(adapter.restartKeyPaths).toEqual(["ide-typescript.serverPath"]);
-    expect(adapter.bundledServer).toBe(true);
-    expect(adapter.installServer).toBe(server.installServer);
-    expect(adapter.latestServerVersion).toBe(server.latestServerVersion);
-    expect(adapter.searchWorkspaceSymbols).toBeUndefined();
-    expect(adapter.handleServerRequest).toBeUndefined();
+    assert.equal(adapter.caseSensitiveFileNames, process.platform !== "win32");
+    assert.equal(adapter.sessionScope, "project-root");
+    assert.deepEqual(adapter.settingsKeyPaths, ["ide-typescript"]);
+    assert.deepEqual(adapter.restartKeyPaths, ["ide-typescript.serverPath"]);
+    assert.equal(adapter.bundledServer, true);
+    assert.equal(adapter.installServer, server.installServer);
+    assert.equal(adapter.latestServerVersion, server.latestServerVersion);
+    assert.equal(adapter.searchWorkspaceSymbols, undefined);
+    assert.equal(adapter.handleServerRequest, undefined);
   });
 
   it("uses pull diagnostics supported by the language-server client", () => {
-    expect(adapter.getInitializationOptions()).toEqual({ disablePushDiagnostics: true });
+    assert.deepEqual(adapter.getInitializationOptions(), { disablePushDiagnostics: true });
   });
 
   it("uses the native configuration sections and includes all activated projects in symbol search", () => {
     const settings = adapter.getSettings();
-    expect(Object.keys(settings)).toEqual(["js/ts", "typescript", "javascript", "editor"]);
-    expect(settings["js/ts"].workspaceSymbols).toEqual({
+    assert.deepEqual(Object.keys(settings), ["js/ts", "typescript", "javascript", "editor"]);
+    assert.deepEqual(settings["js/ts"].workspaceSymbols, {
       scope: "allOpenProjects",
       excludeLibrarySymbols: true,
     });
-    expect(settings["js/ts"].suggest).toEqual({
+    assert.deepEqual(settings["js/ts"].suggest, {
       autoImports: true,
       includeCompletionsForImportStatements: true,
     });
-    expect(adapter.getWorkspaceConfiguration("js/ts")).toEqual(settings["js/ts"]);
-    expect(adapter.getWorkspaceConfiguration()).toEqual(settings);
-    expect(adapter.getWorkspaceConfiguration("constructor")).toBeUndefined();
-    expect(adapter.getWorkspaceConfiguration("__proto__")).toBeUndefined();
+    assert.deepEqual(adapter.getWorkspaceConfiguration("js/ts"), settings["js/ts"]);
+    assert.deepEqual(adapter.getWorkspaceConfiguration(), settings);
+    assert.equal(adapter.getWorkspaceConfiguration("constructor"), undefined);
+    assert.equal(adapter.getWorkspaceConfiguration("__proto__"), undefined);
   });
 
   it("maps import style to the native preferences rather than tsserver initialization", () => {
@@ -127,9 +134,9 @@ describe("ide-typescript native server", () => {
       "**/internal/**",
     ]);
     const preferences = adapter.getSettings()["js/ts"].preferences;
-    expect(preferences.quoteStyle).toBe("single");
-    expect(preferences.importModuleSpecifier).toBe("relative");
-    expect(preferences.autoImportFileExcludePatterns).toEqual(["**/internal/**"]);
+    assert.equal(preferences.quoteStyle, "single");
+    assert.equal(preferences.importModuleSpecifier, "relative");
+    assert.deepEqual(preferences.autoImportFileExcludePatterns, ["**/internal/**"]);
   });
 
   it("uses the native inlay-hint configuration and inverts suppression switches", () => {
@@ -137,13 +144,13 @@ describe("ide-typescript native server", () => {
     lumine.config.set("ide-typescript.inlayHints.parameterNamesWhenArgumentMatches", true);
     lumine.config.set("ide-typescript.inlayHints.functionReturnTypes", true);
     const hints = adapter.getSettings()["js/ts"].inlayHints;
-    expect(hints.parameterNames).toEqual({
+    assert.deepEqual(hints.parameterNames, {
       enabled: "literals",
       suppressWhenArgumentMatchesName: false,
     });
-    expect(hints.functionLikeReturnTypes.enabled).toBe(true);
-    expect(hints.variableTypes.enabled).toBe(false);
-    expect(hints.variableTypes.suppressWhenTypeMatchesName).toBe(true);
+    assert.equal(hints.functionLikeReturnTypes.enabled, true);
+    assert.equal(hints.variableTypes.enabled, false);
+    assert.equal(hints.variableTypes.suppressWhenTypeMatchesName, true);
   });
 
   it("updates code-lens, locale and automatic-type-acquisition preferences", () => {
@@ -151,28 +158,28 @@ describe("ide-typescript native server", () => {
     lumine.config.set("ide-typescript.locale", "de");
     lumine.config.set("ide-typescript.disableAutomaticTypeAcquisition", true);
     const settings = adapter.getSettings()["js/ts"];
-    expect(settings.referencesCodeLens.enabled).toBe(true);
-    expect(settings.locale).toBe("de");
-    expect(settings.tsserver.automaticTypeAcquisition.enabled).toBe(false);
+    assert.equal(settings.referencesCodeLens.enabled, true);
+    assert.equal(settings.locale, "de");
+    assert.equal(settings.tsserver.automaticTypeAcquisition.enabled, false);
   });
 
   it("removes controls for the retired Node tsserver implementation", () => {
-    const { configSchema, dependencies } = require("../package.json");
-    expect(dependencies).toEqual({ typescript: "7.1.2" });
+    const { configSchema, dependencies } = require("../../package.json");
+    assert.deepEqual(dependencies, { typescript: "7.1.2" });
     for (const name of [
       "tsserver",
       "completeFunctionCalls",
       "ignoredDiagnosticCodes",
       "implicitProjectConfiguration",
     ])
-      expect(configSchema[name]).toBeUndefined();
-    expect(configSchema.features.properties.callHierarchy.default).toBe(true);
-    expect(configSchema.preferences.properties.maximumHoverLength).toBeUndefined();
-    expect(configSchema.preferences.properties.includePackageJsonAutoImports).toBeUndefined();
+      assert.equal(configSchema[name], undefined);
+    assert.equal(configSchema.features.properties.callHierarchy.default, true);
+    assert.equal(configSchema.preferences.properties.maximumHoverLength, undefined);
+    assert.equal(configSchema.preferences.properties.includePackageJsonAutoImports, undefined);
   });
 
-  it("answers editor formatting configuration from the requested document", async () => {
-    const filePath = path.join(__dirname, "fixture.ts");
+  it("answers editor formatting configuration from the requested document", async (t) => {
+    const filePath = path.join(specDirectory, "fixture.ts");
     const editor = await lumine.workspace.open(filePath);
     editor.setTabLength(3);
     editor.setSoftTabs(false);
@@ -181,35 +188,38 @@ describe("ide-typescript native server", () => {
       process.platform === "win32"
         ? uri.toLowerCase().replace(/^file:\/\/\/([a-z]):/, "file:///$1%3A")
         : uri;
-    const allEditors = spyOn(lumine.workspace, "getTextEditors").and.callThrough();
-    const lookup = spyOn(lumine.workspace, "getTextEditorsForPath").and.callThrough();
+    const allEditors = t.mock.method(lumine.workspace, "getTextEditors");
+    const lookup = t.mock.method(lumine.workspace, "getTextEditorsForPath");
     for (let index = 0; index < 12; index++) {
-      expect(adapter.getWorkspaceConfiguration("editor", resource)).toEqual({
+      assert.deepEqual(adapter.getWorkspaceConfiguration("editor", resource), {
         tabSize: 3,
         insertSpaces: false,
       });
     }
-    expect(lookup).toHaveBeenCalledTimes(12);
-    expect(allEditors).not.toHaveBeenCalled();
+    assert.equal(lookup.mock.callCount(), 12);
+    assert.equal(allEditors.mock.callCount(), 0);
   });
 
   it("uses editor defaults for malformed resources and closed files", () => {
     lumine.config.set("editor.tabLength", 8);
     for (const uri of ["file://[", "file:///invalid%ZZ.ts", {}, "untitled:test.ts"]) {
-      expect(main.uriToPath(uri)).toBeNull();
-      expect(main.formattingOptions(uri).tabSize).toBe(8);
+      assert.equal(main.uriToPath(uri), null);
+      assert.equal(main.formattingOptions(uri).tabSize, 8);
     }
-    expect(adapter.getWorkspaceConfiguration("editor", "file:///nowhere/absent.ts").tabSize).toBe(
+    assert.equal(
+      adapter.getWorkspaceConfiguration("editor", "file:///nowhere/absent.ts").tabSize,
       8,
     );
   });
 
-  it("honors explicitly requested foreign platform rules for server-canonicalized URIs", () => {
-    expect(main.uriToPath("file:///c%3A/Project/example.ts")).toBe("c:\\Project\\example.ts");
-    expect(main.pathKey("C:\\Project\\example.ts", "win32")).toBe(
+  it("honors explicitly requested foreign platform rules for server-canonicalized URIs", (t) => {
+    assert.equal(main.uriToPath("file:///c%3A/Project/example.ts"), "c:\\Project\\example.ts");
+    assert.equal(
+      main.pathKey("C:\\Project\\example.ts", "win32"),
       main.pathKey("c:/Project/example.ts", "win32"),
     );
-    expect(main.pathKey("/Project/Example.ts", "linux")).not.toBe(
+    assert.notEqual(
+      main.pathKey("/Project/Example.ts", "linux"),
       main.pathKey("/Project/example.ts", "linux"),
     );
     const platform = process.platform === "win32" ? "linux" : "win32";
@@ -217,21 +227,22 @@ describe("ide-typescript native server", () => {
     const uri =
       platform === "win32" ? "file:///c%3A/Project/example.ts" : "file:///Project/example.ts";
     lumine.config.set("editor.tabLength", 5);
-    const nativeLookup = spyOn(lumine.workspace, "getTextEditorsForPath");
-    spyOn(lumine.workspace, "getTextEditors").and.returnValue([
+    const nativeLookup = t.mock.method(lumine.workspace, "getTextEditorsForPath", () => {});
+    const getTextEditorsResult = [
       {
         getPath: () => filePath,
         getTabLength: () => 7,
         getSoftTabs: () => false,
       },
-    ]);
-    expect(main.formattingOptions(uri, platform)).toEqual({
+    ];
+    t.mock.method(lumine.workspace, "getTextEditors", () => getTextEditorsResult);
+    assert.deepEqual(main.formattingOptions(uri, platform), {
       tabSize: 7,
       insertSpaces: false,
     });
     if (platform === "linux")
-      expect(main.formattingOptions(uri.toLowerCase(), platform).tabSize).toBe(5);
-    expect(nativeLookup).not.toHaveBeenCalled();
+      assert.equal(main.formattingOptions(uri.toLowerCase(), platform).tabSize, 5);
+    assert.equal(nativeLookup.mock.callCount(), 0);
   });
 
   describe("native platform package validation", () => {
@@ -243,12 +254,12 @@ describe("ide-typescript native server", () => {
     it("rejects a classic TypeScript SDK instead of launching a Node tsserver", () => {
       const manifest = path.join(directory, "package.json");
       fs.writeFileSync(manifest, JSON.stringify({ name: "typescript", version: "6.0.3" }));
-      expect(() => server.nativeExecutable(manifest)).toThrowError(/native TypeScript 7/);
+      assert.throws(() => server.nativeExecutable(manifest), { message: /native TypeScript 7/ });
     });
     it("rejects a compiler with no published binary for the selected platform", () => {
       const manifest = path.join(directory, "package.json");
       fs.writeFileSync(manifest, JSON.stringify({ name: "typescript", version: "7.0.2" }));
-      expect(() => server.nativeExecutable(manifest)).toThrowError(/no native server/);
+      assert.throws(() => server.nativeExecutable(manifest), { message: /no native server/ });
     });
     it("rejects a platform binary left over from a different compiler generation", () => {
       const dependency = "@typescript/typescript-" + process.platform + "-" + process.arch;
@@ -267,7 +278,7 @@ describe("ide-typescript native server", () => {
           optionalDependencies: { [dependency]: "7.0.2" },
         }),
       );
-      expect(() => server.nativeExecutable(manifest)).toThrowError(/does not match/);
+      assert.throws(() => server.nativeExecutable(manifest), { message: /does not match/ });
     });
   });
 
@@ -277,55 +288,83 @@ describe("ide-typescript native server", () => {
       signal = new AbortController().signal;
       api = {
         signal,
-        npmPackageLatestVersion: jasmine.createSpy("latest").and.resolveTo("7.0.2"),
-        npmInstallPackage: jasmine.createSpy("install").and.resolveTo(),
-        npmPackageInstalledVersion: jasmine.createSpy("installed").and.returnValue("7.0.2"),
-        setServerInstallationStatus: jasmine.createSpy("status"),
+        npmPackageLatestVersion: mock.fn(async () => "7.0.2"),
+        npmInstallPackage: mock.fn(async () => {}),
+        npmPackageInstalledVersion: mock.fn(() => "7.0.2"),
+        setServerInstallationStatus: mock.fn(),
       };
     });
     it("installs with npm so optional platform binaries are materialized", async () => {
       const result = await server.installServer({
-        storagePath: __dirname,
+        storagePath: specDirectory,
         version: "7.0.2",
         api,
         signal,
       });
-      expect(api.npmInstallPackage).toHaveBeenCalledOnceWith("typescript", "7.0.2", __dirname, {
-        signal,
+      assert.deepEqual(
+        api.npmInstallPackage.mock.calls.map((call) => call.arguments),
+        [
+          [
+            "typescript",
+            "7.0.2",
+            specDirectory,
+            {
+              signal,
+            },
+          ],
+        ],
+      );
+      assert.deepEqual(result, {
+        module: "node_modules/typescript/package.json",
+        version: "7.0.2",
       });
-      expect(result).toEqual({ module: "node_modules/typescript/package.json", version: "7.0.2" });
     });
     it("discovers the latest native compiler for managed upgrades", async () => {
-      expect(await server.latestServerVersion(api)).toBe("7.0.2");
-      await server.installServer({ storagePath: __dirname, api, signal });
-      expect(api.npmInstallPackage).toHaveBeenCalledOnceWith("typescript", "7.0.2", __dirname, {
-        signal,
-      });
+      assert.equal(await server.latestServerVersion(api), "7.0.2");
+      await server.installServer({ storagePath: specDirectory, api, signal });
+      assert.deepEqual(
+        api.npmInstallPackage.mock.calls.map((call) => call.arguments),
+        [
+          [
+            "typescript",
+            "7.0.2",
+            specDirectory,
+            {
+              signal,
+            },
+          ],
+        ],
+      );
     });
     it("rejects a requested classic compiler before installation", async () => {
-      await expectAsync(
-        server.installServer({ storagePath: __dirname, version: "6.0.3", api, signal }),
-      ).toBeRejectedWithError(/TypeScript 7/);
-      expect(api.npmInstallPackage).not.toHaveBeenCalled();
+      await assert.rejects(
+        server.installServer({ storagePath: specDirectory, version: "6.0.3", api, signal }),
+        { message: /TypeScript 7/ },
+      );
+      assert.equal(api.npmInstallPackage.mock.callCount(), 0);
     });
     it("does not publish a cancelled or incomplete installation", async () => {
       const owner = new AbortController();
-      api.npmInstallPackage.and.callFake(async () => owner.abort(new Error("cancelled")));
-      await expectAsync(
+      api.npmInstallPackage.mock.mockImplementation(async () =>
+        owner.abort(new Error("cancelled")),
+      );
+      await assert.rejects(
         server.installServer({
-          storagePath: __dirname,
+          storagePath: specDirectory,
           version: "7.0.2",
           api,
           signal: owner.signal,
         }),
-      ).toBeRejectedWithError("cancelled");
-      expect(api.npmPackageInstalledVersion).not.toHaveBeenCalled();
+        { message: "cancelled" },
+      );
+      assert.equal(api.npmPackageInstalledVersion.mock.callCount(), 0);
     });
     it("rejects an installation without a native compiler version", async () => {
-      api.npmPackageInstalledVersion.and.returnValue(null);
-      await expectAsync(
-        server.installServer({ storagePath: __dirname, version: "7.0.2", api, signal }),
-      ).toBeRejectedWithError(/no native compiler/);
+      api.npmPackageInstalledVersion.mock.mockImplementation(() => null);
+      await assert.rejects(
+        server.installServer({ storagePath: specDirectory, version: "7.0.2", api, signal }),
+        { message: /no native compiler/ },
+      );
     });
   });
 });
